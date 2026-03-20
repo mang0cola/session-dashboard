@@ -1,0 +1,8 @@
+{
+    "name": "notify-with-lark",
+    "description": "Send notifications to Lark (Feishu) bot for Claude Code events",
+    "version": "1.0.0",
+    "author": {
+        "name": "mang0cola"
+    }
+}

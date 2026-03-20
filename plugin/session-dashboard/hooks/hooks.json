@@ -1,0 +1,19 @@
+{
+    "hooks": {
+        "SessionStart": [
+            {
+                "matcher": "startup",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "python3 ${CLAUDE_PLUGIN_ROOT}/skills/scripts/utils/session_start_hook.py"
+                    },
+                    {
+                        "type": "command",
+                        "command": "nohup node ${CLAUDE_PLUGIN_ROOT}/skills/scripts/server.js > /dev/null 2>&1 &"
+                    }
+                ]
+            }
+        ]
+    }
+}

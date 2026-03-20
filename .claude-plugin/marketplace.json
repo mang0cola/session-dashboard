@@ -1,0 +1,21 @@
+{
+    "name": "session-dashboard",
+    "owner": {
+        "name": "mang0cola"
+    },
+    "metadata": {
+        "description": "A dashboard for managing sessions"
+    },
+    "plugins": [
+        {
+            "name": "session-dashboard",
+            "version": "1.0.0",
+            "source": "./plugin/session-dashboard"
+        },
+        {
+            "name": "notify-with-lark",
+            "version": "1.0.0",
+            "source": "./plugin/notify-with-lark"
+        }
+    ]
+}

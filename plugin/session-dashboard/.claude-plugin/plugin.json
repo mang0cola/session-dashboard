@@ -1,0 +1,8 @@
+{
+    "name": "session-dashboard",
+    "description": "A dashboard for managing sessions",
+    "version": "1.0.0",
+    "author": {
+        "name": "mang0cola"
+    }
+}

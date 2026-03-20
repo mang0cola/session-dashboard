@@ -1,0 +1,2304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claude Code Session Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-primary: #070707;
+      --bg-secondary: #0c0c0c;
+      --bg-tertiary: #111111;
+      --bg-elevated: #1a1a1a;
+      --bg-hover: #222222;
+
+      --accent-primary: #00ff9d;
+      --accent-secondary: #00d4aa;
+      --accent-muted: #00ff9d33;
+
+      --text-primary: #e8e8e8;
+      --text-secondary: #888888;
+      --text-muted: #555555;
+
+      --border-color: #2a2a2a;
+      --border-glow: #00ff9d44;
+
+      --status-running: #00ff9d;
+      --status-closed: #ff6b6b;
+
+      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+      --font-display: 'Space Grotesk', sans-serif;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      font-family: var(--font-display);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.6;
+    }
+
+    /* Scanline effect */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 255, 157, 0.015) 2px,
+        rgba(0, 255, 157, 0.015) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 280px 360px 1fr;
+      height: 100vh;
+      gap: 1px;
+      background: var(--border-color);
+    }
+
+    .panel {
+      background: var(--bg-secondary);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border-color);
+      flex-shrink: 0;
+    }
+
+    .panel-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .panel-title::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      background: var(--accent-primary);
+      border-radius: 2px;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .panel-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+    }
+
+    .panel-content::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .panel-content::-webkit-scrollbar-track {
+      background: var(--bg-secondary);
+    }
+
+    .panel-content::-webkit-scrollbar-thumb {
+      background: var(--border-color);
+      border-radius: 3px;
+    }
+
+    .panel-content::-webkit-scrollbar-thumb:hover {
+      background: var(--bg-hover);
+    }
+
+    /* Projects Panel */
+    .project-item {
+      padding: 16px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-bottom: 4px;
+      transition: all 0.2s ease;
+      border: 1px solid transparent;
+    }
+
+    .project-item:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-color);
+    }
+
+    .project-item.active {
+      background: var(--bg-elevated);
+      border-color: var(--accent-muted);
+      box-shadow: 0 0 20px var(--accent-muted);
+    }
+
+    .project-name {
+      font-weight: 500;
+      font-size: 14px;
+      margin-bottom: 6px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .project-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .project-time {
+      color: var(--accent-secondary);
+      margin-left: auto;
+    }
+
+    .project-path {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Sessions Panel */
+    .session-item {
+      padding: 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-bottom: 8px;
+      transition: all 0.2s ease;
+      border: 1px solid var(--border-color);
+      background: var(--bg-tertiary);
+    }
+
+    .session-item:hover {
+      border-color: var(--accent-secondary);
+      background: var(--bg-elevated);
+    }
+
+    .session-item.active {
+      border-color: var(--accent-primary);
+      box-shadow: 0 0 15px var(--accent-muted);
+    }
+
+    .session-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .session-status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      padding: 4px 8px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    .session-status.running {
+      background: var(--accent-muted);
+      color: var(--status-running);
+    }
+
+    .session-status.closed {
+      background: #ff6b6b22;
+      color: var(--status-closed);
+    }
+
+    .session-status::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .session-status.running::before {
+      animation: blink 1s ease-in-out infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .session-message {
+      font-size: 13px;
+      color: var(--text-primary);
+      font-weight: 400;
+      line-height: 1.5;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .session-stats {
+      display: flex;
+      gap: 16px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .session-id {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .session-stat {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .session-stat span {
+      color: var(--text-secondary);
+    }
+
+    .session-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 8px;
+    }
+
+    /* Detail Panel */
+    .detail-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--text-muted);
+      text-align: center;
+      padding: 40px;
+    }
+
+    .detail-empty-icon {
+      font-size: 48px;
+      margin-bottom: 20px;
+      opacity: 0.3;
+    }
+
+    .detail-empty-text {
+      font-size: 14px;
+    }
+
+    .detail-messages {
+      padding: 16px;
+    }
+
+    .message-item {
+      padding: 16px;
+      margin-bottom: 12px;
+      border-radius: 8px;
+      background: var(--bg-tertiary);
+      border-left: 3px solid var(--border-color);
+      animation: slideIn 0.3s ease;
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateX(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    .message-item.user {
+      border-left-color: #6b8aff;
+    }
+
+    .message-item.assistant {
+      border-left-color: var(--accent-primary);
+    }
+
+    .message-item.thought {
+      border-left-color: #ff00ff;
+      background: #1a0a1a;
+    }
+
+    .message-item.progress {
+      border-left-color: #ffaa00;
+      background: #ffaa0011;
+    }
+
+    .message-role {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .role-name {
+      font-size: 11px;
+      color: #00ff9d;
+    }
+
+    .role-meta {
+      font-size: 9px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: #333;
+      color: #888;
+    }
+
+    .role-meta.tokens {
+      background: #223;
+      color: #aaf;
+    }
+
+    .message-thinking {
+      font-size: 12px;
+      color: #888;
+      font-style: italic;
+      background: #1a1a1a;
+      padding: 8px 12px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      line-height: 1.5;
+      max-height: 80px;
+      overflow: hidden;
+    }
+
+    .message-thinking-toggle {
+      font-size: 11px;
+      color: #00ff9d;
+      cursor: pointer;
+      padding: 4px 8px;
+      margin-bottom: 4px;
+      border-radius: 4px;
+      display: inline-block;
+    }
+
+    .message-thinking-toggle:hover {
+      background: #00ff9d22;
+    }
+
+    .message-toggle {
+      font-size: 11px;
+      color: #00aaff;
+      cursor: pointer;
+      padding: 4px 8px;
+      margin: 4px 0;
+      border-radius: 4px;
+      display: inline-block;
+      background: #00aaff22;
+    }
+
+    .message-toggle:hover {
+      background: #00aaff44;
+    }
+
+    .message-thinking-full {
+      display: none;
+      font-size: 12px;
+      color: #aaa;
+      background: #111;
+      padding: 12px;
+      border-radius: 6px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+
+    .message-thinking-full.expanded {
+      display: block;
+    }
+
+    .message-content {
+      font-size: 13px;
+      color: var(--text-primary);
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      transition: max-height 0.3s ease;
+    }
+
+    .message-content.collapsed {
+      max-height: 200px;
+      overflow: hidden;
+      mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+    }
+
+    .message-content.tool {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-secondary);
+    }
+
+    /* Tool cards */
+    .tool-card {
+      background: var(--bg-elevated);
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      margin: 10px 0;
+      overflow: hidden;
+    }
+
+    .tool-header {
+      background: var(--bg-tertiary);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .tool-icon {
+      background: var(--accent-muted);
+      color: var(--accent-primary);
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .tool-name {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text-primary);
+    }
+
+    .tool-id {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      background: var(--bg-secondary);
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin-left: auto;
+    }
+
+    .tool-section {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .tool-section:last-child {
+      border-bottom: none;
+    }
+
+    .tool-section-title {
+      font-size: 11px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tool-section-title::before {
+      content: '';
+      width: 4px;
+      height: 4px;
+      background: var(--accent-primary);
+      border-radius: 50%;
+    }
+
+    .tool-json {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-primary);
+      background: var(--bg-secondary);
+      border-radius: 6px;
+      padding: 12px;
+      white-space: pre-wrap;
+      line-height: 1.5;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .tool-json.collapsed {
+      max-height: 150px;
+      overflow: hidden;
+      mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+    }
+
+    .tool-toggle {
+      font-size: 11px;
+      color: #00aaff;
+      cursor: pointer;
+      padding: 4px 8px;
+      margin-top: 8px;
+      border-radius: 4px;
+      display: inline-block;
+      background: #00aaff22;
+    }
+
+    .tool-toggle:hover {
+      background: #00aaff44;
+    }
+
+    .tools-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .tool-result-card {
+      background: var(--bg-tertiary);
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      margin: 10px 0;
+      padding: 12px 16px;
+    }
+
+    .message-timestamp {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 10px;
+      text-align: right;
+    }
+
+    /* Loading state */
+    .loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--text-muted);
+    }
+
+    .spinner {
+      width: 24px;
+      height: 24px;
+      border: 2px solid var(--border-color);
+      border-top-color: var(--accent-primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Header */
+    .app-header {
+      grid-column: 1 / -1;
+      background: var(--bg-primary);
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-icon {
+      width: 32px;
+      height: 32px;
+      background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--bg-primary);
+    }
+
+    .logo-text {
+      font-weight: 600;
+      font-size: 16px;
+      letter-spacing: -0.5px;
+    }
+
+    .logo-text span {
+      color: var(--accent-primary);
+    }
+
+    .header-stats {
+      display: flex;
+      gap: 24px;
+    }
+
+    .header-stat {
+      text-align: center;
+    }
+
+    .header-stat-value {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--accent-primary);
+    }
+
+    .header-stat-label {
+      font-size: 10px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    /* Responsive */
+    @media (max-width: 1200px) {
+      .app {
+        grid-template-columns: 240px 300px 1fr;
+      }
+    }
+
+    @media (max-width: 900px) {
+      .app {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto 1fr;
+      }
+
+      .panel {
+        max-height: 300px;
+      }
+    }
+
+    /* Connection status */
+    .connection-status {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      padding: 8px 16px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 100;
+    }
+
+    .connection-status.connected::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      background: var(--status-running);
+      border-radius: 50%;
+    }
+
+    .connection-status.error::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      background: var(--status-closed);
+      border-radius: 50%;
+    }
+
+    /* Copy button */
+    .copy-btn {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      padding: 6px 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .copy-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--accent-secondary);
+      color: var(--accent-primary);
+    }
+
+    .copy-btn.copied {
+      background: var(--accent-muted);
+      border-color: var(--accent-primary);
+      color: var(--accent-primary);
+    }
+
+    /* Detail panel header with button */
+    .detail-header {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .detail-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .action-btn {
+      padding: 6px 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .action-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--accent-secondary);
+      color: var(--accent-primary);
+    }
+
+    .action-btn.running {
+      background: var(--accent-muted);
+      border-color: var(--accent-primary);
+      color: var(--accent-primary);
+    }
+
+    .action-btn.running:hover {
+      background: #00ff9d44;
+    }
+
+    .action-btn.fork {
+      border-color: #ffaa0044;
+      color: #ffaa00;
+    }
+
+    .action-btn.fork:hover {
+      background: #ffaa0022;
+      border-color: #ffaa00;
+    }
+
+    .action-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .action-btn.loading {
+      pointer-events: none;
+    }
+
+    .action-btn.loading::after {
+      content: '';
+      width: 12px;
+      height: 12px;
+      border: 2px solid transparent;
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .session-file-path {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 6px;
+      word-break: break-all;
+    }
+
+    /* Question Card Styles */
+    .question-card {
+      margin-top: 16px;
+      padding: 0;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      border: 1px solid #2a2a4a;
+      overflow: hidden;
+      box-shadow: 0 4px 20px rgba(0, 255, 157, 0.05);
+    }
+
+    .question-card-header {
+      padding: 14px 18px;
+      background: linear-gradient(90deg, #00ff9d15 0%, transparent 100%);
+      border-bottom: 1px solid #2a2a4a;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .question-card-icon {
+      width: 28px;
+      height: 28px;
+      background: linear-gradient(135deg, #00ff9d 0%, #00d4aa 100%);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .question-card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1.4;
+    }
+
+    .question-card-badge {
+      margin-left: auto;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 10px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .question-card-badge.single {
+      background: #6b8aff22;
+      color: #6b8aff;
+      border: 1px solid #6b8aff44;
+    }
+
+    .question-card-badge.multi {
+      background: #ff6b6b22;
+      color: #ff6b6b;
+      border: 1px solid #ff6b6b44;
+    }
+
+    .question-card-content {
+      padding: 0;
+    }
+
+    .question-item {
+      border-bottom: 1px solid #2a2a4a;
+    }
+
+    .question-item:last-child {
+      border-bottom: none;
+    }
+
+    .question-item-header {
+      padding: 14px 18px;
+      background: #0d0d1a;
+    }
+
+    .question-item-number {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      background: #00ff9d22;
+      color: var(--accent-primary);
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-right: 10px;
+    }
+
+    .question-item-text {
+      font-size: 13px;
+      color: var(--text-primary);
+      line-height: 1.5;
+      display: inline;
+    }
+
+    .question-item-meta {
+      margin-top: 6px;
+      padding-left: 30px;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .question-options {
+      padding: 8px;
+    }
+
+    .question-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 14px;
+      margin: 4px 0;
+      border-radius: 8px;
+      background: #0a0a14;
+      border: 1px solid transparent;
+      transition: all 0.2s ease;
+      position: relative;
+    }
+
+    .question-option:hover {
+      background: #0f0f1a;
+      border-color: #2a2a4a;
+    }
+
+    .question-option-indicator {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid #444;
+      flex-shrink: 0;
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+    }
+
+    .question-option-indicator.checkbox {
+      border-radius: 4px;
+    }
+
+    .question-option:hover .question-option-indicator {
+      border-color: var(--accent-primary);
+      background: #00ff9d11;
+    }
+
+    .question-option-indicator::after {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-primary);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    .question-option-indicator.checkbox::after {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: transparent;
+      opacity: 1;
+    }
+
+    .question-option:hover .question-option-indicator::after {
+      opacity: 1;
+    }
+
+    .question-option:hover .question-option-indicator.checkbox::after {
+      background: var(--accent-primary);
+    }
+
+    .question-option-content {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .question-option-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .question-option-recommended {
+      padding: 2px 6px;
+      background: #00ff9d22;
+      color: var(--accent-primary);
+      border-radius: 4px;
+      font-size: 9px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .question-option-description {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .question-option-markdown {
+      margin-top: 8px;
+      padding: 10px 12px;
+      background: #050508;
+      border-radius: 6px;
+      border: 1px solid #1a1a2a;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #aaa;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+
+    .no-options {
+      padding: 16px 18px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-style: italic;
+    }
+
+    /* Global Search Box */
+    .global-search-container {
+      grid-column: 1 / -1;
+      padding: 12px 24px;
+      background: var(--bg-primary);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .global-search-box {
+      flex: 1;
+      max-width: 500px;
+      position: relative;
+    }
+
+    .global-search-input {
+      width: 100%;
+      padding: 10px 16px 10px 40px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      transition: all 0.2s ease;
+    }
+
+    .global-search-input:focus {
+      outline: none;
+      border-color: var(--accent-primary);
+      box-shadow: 0 0 0 3px var(--accent-muted);
+    }
+
+    .global-search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .global-search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .global-search-shortcut {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 4px 8px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-results-info {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .search-results-info .highlight {
+      color: var(--accent-primary);
+      font-weight: 500;
+    }
+
+    .search-clear-btn {
+      padding: 6px 12px;
+      background: transparent;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: none;
+    }
+
+    .search-clear-btn:hover {
+      border-color: var(--accent-secondary);
+      color: var(--accent-primary);
+    }
+
+    .search-clear-btn.visible {
+      display: block;
+    }
+
+    /* Panel search box */
+    .panel-search {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border-color);
+      flex-shrink: 0;
+    }
+
+    .panel-search-input {
+      width: 100%;
+      padding: 8px 12px 8px 32px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      transition: all 0.2s ease;
+    }
+
+    .panel-search-input:focus {
+      outline: none;
+      border-color: var(--accent-secondary);
+      background: var(--bg-elevated);
+    }
+
+    .panel-search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    /* Search highlight */
+    .search-highlight {
+      background: var(--accent-muted);
+      color: var(--accent-primary);
+      padding: 0 2px;
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="logo">
+        <div class="logo-icon">CC</div>
+        <div class="logo-text">Claude <span>Code</span> Sessions</div>
+      </div>
+      <div class="header-stats">
+        <div class="header-stat">
+          <div class="header-stat-value" id="totalProjects">-</div>
+          <div class="header-stat-label">Projects</div>
+        </div>
+        <div class="header-stat">
+          <div class="header-stat-value" id="totalSessions">-</div>
+          <div class="header-stat-label">Sessions</div>
+        </div>
+        <div class="header-stat">
+          <div class="header-stat-value" id="runningSessions">-</div>
+          <div class="header-stat-label">Running</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Global Search -->
+    <div class="global-search-container">
+      <div class="global-search-box">
+        <svg class="global-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.35-4.35"></path>
+        </svg>
+        <input type="text" class="global-search-input" id="globalSearch" placeholder="搜索项目名称或 Session ID..." autocomplete="off">
+        <span class="global-search-shortcut">⌘K</span>
+      </div>
+      <div class="search-results-info" id="searchResultsInfo" style="display: none;">
+        <span>找到 <span class="highlight" id="searchMatchCount">0</span> 个结果</span>
+      </div>
+      <button class="search-clear-btn" id="searchClearBtn">清除</button>
+    </div>
+
+    <!-- Projects Panel -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">Projects</div>
+      </div>
+      <div class="panel-search">
+        <input type="text" class="panel-search-input" id="projectSearch" placeholder="筛选项目..." autocomplete="off">
+      </div>
+      <div class="panel-content" id="projectsList">
+        <div class="loading">
+          <div class="spinner"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sessions Panel -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">Sessions</div>
+      </div>
+      <div class="panel-search">
+        <input type="text" class="panel-search-input" id="sessionSearch" placeholder="筛选会话或搜索 Session ID..." autocomplete="off">
+      </div>
+      <div class="panel-content" id="sessionsList">
+        <div class="detail-empty">
+          <div class="detail-empty-icon">📁</div>
+          <div class="detail-empty-text">Select a project to view sessions</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Detail Panel -->
+    <div class="panel">
+      <div class="panel-header detail-header">
+        <div class="panel-title">Session Details</div>
+        <div class="detail-header-actions">
+          <button class="action-btn running" id="activateBtn" style="display: none;">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <span>Active</span>
+          </button>
+          <button class="action-btn" id="resumeBtn" style="display: none;">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="1 4 1 10 7 10"></polyline>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+            </svg>
+            <span>Resume</span>
+          </button>
+          <button class="action-btn fork" id="forkBtn" style="display: none;">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="18" cy="18" r="3"></circle>
+              <circle cx="6" cy="6" r="3"></circle>
+              <path d="M6 21V9a9 9 0 0 0 9 9"></path>
+            </svg>
+            <span>Fork</span>
+          </button>
+          <button class="action-btn" id="copyPathBtn" style="display: none;">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>Copy Path</span>
+          </button>
+        </div>
+      </div>
+      <div class="panel-content" id="sessionDetail">
+        <div class="detail-empty">
+          <div class="detail-empty-icon">💬</div>
+          <div class="detail-empty-text">Select a session to view details</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="connection-status connected" id="connectionStatus">
+    Connected
+  </div>
+
+  <script>
+    const API_BASE = '';
+    let projects = [];
+    let sessions = [];
+    let selectedProject = null;
+    let selectedSession = null;
+    let selectedSessionRunning = false; // 保存当前会话是否正在运行
+
+    // Search state
+    let globalSearchQuery = '';
+    let projectSearchQuery = '';
+    let sessionSearchQuery = '';
+    let allSessionsCache = {}; // Cache for global search: { projectId: [sessions] }
+
+    // Fetch utilities
+    async function fetchJSON(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    }
+
+    // Format timestamp
+    function formatTime(isoString) {
+      if (!isoString) return 'Unknown';
+      const date = new Date(isoString);
+      const now = new Date();
+      const diff = now - date;
+
+      if (diff < 60000) return 'Just now';
+      if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+      if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+      return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    // Format tool count
+    function formatToolCount(count) {
+      if (count === undefined || count === null) return '0';
+      return count.toString();
+    }
+
+    // Format duration
+    function formatDuration(startTime, endTime) {
+      if (!startTime) return 'Unknown';
+      const start = new Date(startTime);
+      const end = endTime ? new Date(endTime) : new Date();
+      const diff = end - start;
+
+      if (diff < 60000) return 'Just now';
+      if (diff < 3600000) return `${Math.floor(diff / 60000)}m`;
+      if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ${Math.floor((diff % 3600000) / 60000)}m`;
+      return `${Math.floor(diff / 86400000)}d ${Math.floor((diff % 86400000) / 3600000)}h`;
+    }
+
+    // Highlight search match
+    function highlightMatch(text, query) {
+      if (!query) return escapeHtml(text);
+      const escaped = escapeHtml(text);
+      const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+      return escaped.replace(regex, '<span class="search-highlight">$1</span>');
+    }
+
+    // Filter projects by search query
+    function filterProjects(query) {
+      if (!query) return projects;
+      const lowerQuery = query.toLowerCase();
+      return projects.filter(p =>
+        p.name.toLowerCase().includes(lowerQuery) ||
+        p.fullPath.toLowerCase().includes(lowerQuery) ||
+        p.id.toLowerCase().includes(lowerQuery)
+      );
+    }
+
+    // Filter sessions by search query
+    function filterSessions(query) {
+      if (!query) return sessions;
+      const lowerQuery = query.toLowerCase();
+      return sessions.filter(s =>
+        s.sessionId.toLowerCase().includes(lowerQuery) ||
+        (s.firstMessage && s.firstMessage.toLowerCase().includes(lowerQuery))
+      );
+    }
+
+    // Render projects
+    function renderProjects() {
+      const container = document.getElementById('projectsList');
+      const filtered = filterProjects(projectSearchQuery);
+
+      if (projects.length === 0) {
+        container.innerHTML = '<div class="detail-empty"><div class="detail-empty-text">No projects found</div></div>';
+        return;
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="detail-empty"><div class="detail-empty-text">No matching projects</div></div>';
+        return;
+      }
+
+      container.innerHTML = filtered.map(project => `
+        <div class="project-item ${selectedProject === project.id ? 'active' : ''}" data-id="${project.id}">
+          <div class="project-name">${highlightMatch(project.name, projectSearchQuery)}</div>
+          <div class="project-meta">
+            <span>${project.sessionCount} sessions</span>
+            <span class="project-time">${formatTime(project.updateTime)}</span>
+          </div>
+          <div class="project-path">${highlightMatch(project.fullPath, projectSearchQuery)}</div>
+        </div>
+      `).join('');
+
+      container.querySelectorAll('.project-item').forEach(item => {
+        item.addEventListener('click', () => selectProject(item.dataset.id));
+      });
+    }
+
+    // Render sessions
+    function renderSessions() {
+      const container = document.getElementById('sessionsList');
+      const filtered = filterSessions(sessionSearchQuery);
+
+      if (!selectedProject) {
+        container.innerHTML = '<div class="detail-empty"><div class="detail-empty-icon">📁</div><div class="detail-empty-text">Select a project to view sessions</div></div>';
+        return;
+      }
+
+      if (sessions.length === 0) {
+        container.innerHTML = '<div class="detail-empty"><div class="detail-empty-icon">💬</div><div class="detail-empty-text">No sessions in this project</div></div>';
+        return;
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="detail-empty"><div class="detail-empty-text">No matching sessions</div></div>';
+        return;
+      }
+
+      container.innerHTML = filtered.map(session => `
+        <div class="session-item ${selectedSession === session.sessionId ? 'active' : ''}" data-id="${session.sessionId}">
+          <div class="session-header">
+            <div class="session-message">${session.firstMessage || '新会话'}</div>
+            <div class="session-status ${session.isRunning ? 'running' : 'closed'}">
+              ${session.isRunning ? 'Running' : 'Closed'}
+            </div>
+          </div>
+          <div class="session-id">${highlightMatch(session.sessionId, sessionSearchQuery)}</div>
+          <div class="session-stats">
+            <div class="session-stat">Tools: <span>${formatToolCount(session.toolCount)}</span></div>
+            <div class="session-stat">Turns: <span>${formatToolCount(session.assistantCount)}</span></div>
+          </div>
+          <div class="session-time">${formatTime(session.startTime)} · ${formatDuration(session.startTime, session.endTime)}</div>
+        </div>
+      `).join('');
+
+      container.querySelectorAll('.session-item').forEach(item => {
+        item.addEventListener('click', () => selectSession(item.dataset.id));
+      });
+    }
+
+    // Render session detail
+    async function renderSessionDetail() {
+      const container = document.getElementById('sessionDetail');
+      const copyBtn = document.getElementById('copyPathBtn');
+
+      if (!selectedSession) {
+        container.innerHTML = '<div class="detail-empty"><div class="detail-empty-icon">💬</div><div class="detail-empty-text">Select a session to view details</div></div>';
+        copyBtn.style.display = 'none';
+        return;
+      }
+
+      container.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+      try {
+        const data = await fetchJSON(`${API_BASE}/api/session?project=${encodeURIComponent(selectedProject)}&session=${encodeURIComponent(selectedSession)}`);
+
+        if (!data.messages || data.messages.length === 0) {
+          container.innerHTML = '<div class="detail-empty"><div class="detail-empty-text">No messages in this session</div></div>';
+          copyBtn.style.display = 'none';
+          return;
+        }
+
+        // Setup copy button
+        if (data.filePath) {
+          copyBtn.style.display = 'flex';
+          copyBtn.dataset.filePath = data.filePath;
+        } else {
+          copyBtn.style.display = 'none';
+        }
+
+        // Build tool result mapping for pairing tool calls with results
+        const toolResultMap = new Map();
+        const usedResultIds = new Set();
+
+        // Collect all tool results from the session
+        for (const msg of data.messages) {
+          // 1. Tool results in user messages
+          if (msg.type === 'user' && msg.toolResults && msg.toolResults.length > 0) {
+            for (const result of msg.toolResults) {
+              if (result.tool_use_id) {
+                toolResultMap.set(result.tool_use_id, result);
+              }
+            }
+          }
+          // 2. Standalone tool-result messages
+          if (msg.type === 'tool-result' && msg.tool_use_id) {
+            toolResultMap.set(msg.tool_use_id, {
+              tool_use_id: msg.tool_use_id,
+              content: msg.content
+            });
+          }
+        }
+
+        // Filter messages: hide progress/hook_progress unless it has command
+        const filteredMessages = data.messages.filter(msg => {
+          if (msg.type !== 'progress' && msg.type !== 'hook_progress' && msg.type !== 'thinking') return true;
+          if (msg.type === 'thinking') return !!msg.thinking; // 显示有 thinking 内容的 thinking 消息
+          return msg.hasCommand === true;
+        });
+
+        container.innerHTML = `<div class="detail-messages">
+          ${filteredMessages.map(msg => {
+            let role = '';
+            let content = '';
+            let typeClass = '';
+            let questionsHtml = '';
+            let toolsHtml = '';
+            let toolResultsHtml = '';
+
+            // Helper function to render paired tool card
+            const renderPairedToolCard = (tool) => {
+              const result = tool.id ? toolResultMap.get(tool.id) : null;
+              if (result) {
+                usedResultIds.add(tool.id);
+              }
+              return renderToolCard(tool, result);
+            };
+
+            // Helper function to render unpaired tool result card (for results without corresponding calls)
+            const renderUnpairedToolResultCard = (result) => {
+              if (result.tool_use_id && usedResultIds.has(result.tool_use_id)) {
+                return ''; // Already paired with a tool call
+              }
+              return renderToolResultCard(result);
+            };
+
+            if (msg.type === 'user') {
+              role = 'User';
+              content = msg.content || '';
+              typeClass = 'user';
+              // 如果有工具结果，只显示未配对的工具结果
+              if (msg.toolResults && msg.toolResults.length > 0) {
+                const unpairedResults = msg.toolResults.filter(result =>
+                  !result.tool_use_id || !usedResultIds.has(result.tool_use_id)
+                );
+                if (unpairedResults.length > 0) {
+                  role += `<span class="role-meta" style="background: #00ff9d33; color: #00ff9d;">工具结果</span>`;
+                  toolResultsHtml = `<div class="tools-list">${unpairedResults.map(result => renderUnpairedToolResultCard(result)).join('')}</div>`;
+                }
+              }
+            } else if (msg.type === 'assistant') {
+              role = 'Assistant';
+              content = msg.content || '';
+              typeClass = 'assistant';
+              // 添加模型和 token 信息
+              role = `<span class="role-name">${role}</span>`;
+              if (msg.model) {
+                role += `<span class="role-meta">${msg.model}</span>`;
+              }
+              if (msg.usage) {
+                const inputTokens = msg.usage.input_tokens || 0;
+                const outputTokens = msg.usage.output_tokens || 0;
+                if (inputTokens > 0 || outputTokens > 0) {
+                  role += `<span class="role-meta tokens">In: ${inputTokens.toLocaleString()} | Out: ${outputTokens.toLocaleString()}</span>`;
+                }
+              }
+              // 如果有 AskUserQuestion 的问题列表
+              if (msg.questions && msg.questions.length > 0) {
+                role += `<span class="role-meta" style="background: #ffaa0033; color: #ffaa00;">交互询问</span>`;
+                questionsHtml = renderQuestions(msg.questions);
+              }
+              // 如果有工具调用，渲染配对卡片
+              if (msg.tools && msg.tools.length > 0) {
+                role += `<span class="role-meta" style="background: #00aaff33; color: #00aaff;">工具调用</span>`;
+                toolsHtml = `<div class="tools-list">${msg.tools.map(tool => renderPairedToolCard(tool)).join('')}</div>`;
+              }
+            } else if (msg.type === 'tool-use') {
+              role = 'Tool Use';
+              content = '';
+              typeClass = 'tool';
+              // 渲染配对工具调用卡片
+              const tool = {
+                id: msg.id,
+                name: msg.name,
+                input: msg.input
+              };
+              toolsHtml = `<div class="tools-list">${renderPairedToolCard(tool)}</div>`;
+            } else if (msg.type === 'tool-result') {
+              // 独立工具结果消息 - 只显示未配对的
+              if (msg.tool_use_id && usedResultIds.has(msg.tool_use_id)) {
+                return ''; // 已配对，跳过此消息
+              }
+              role = 'Tool Result';
+              content = '';
+              typeClass = 'tool';
+              // 渲染未配对的工具结果卡片
+              const result = {
+                tool_use_id: msg.tool_use_id,
+                content: msg.content
+              };
+              toolResultsHtml = `<div class="tools-list">${renderUnpairedToolResultCard(result)}</div>`;
+            } else if (msg.type === 'thinking') {
+              role = 'Thinking';
+              content = msg.thinking || '';
+              typeClass = 'thought';
+            } else if (msg.type === 'progress' || msg.type === 'hook_progress') {
+              role = msg.type === 'hook_progress' ? 'Hook Progress' : 'Progress';
+              content = msg.data ? JSON.stringify(msg.data, null, 2) : '';
+              typeClass = 'progress';
+            }
+
+            if (!content && !questionsHtml && !toolsHtml && !toolResultsHtml && !msg.thinking && msg.type !== 'progress' && msg.type !== 'hook_progress' && msg.type !== 'thinking') return '';
+
+            const thinkingHtml = msg.thinking ? `<div class="message-thinking">💭 ${escapeHtml(msg.thinking.substring(0, 500))}${msg.thinking.length > 500 ? '...' : ''}</div>` : '';
+
+            // 构建消息内容 HTML
+            let contentHtml = '';
+            if (content) {
+              const shouldCollapse = content.length > 2000;
+              const contentClass = `message-content ${typeClass}${shouldCollapse ? ' collapsed' : ''}`;
+              contentHtml = `<div class="${contentClass}">${escapeHtml(content)}</div>`;
+
+              // 如果内容需要折叠，添加展开/收起按钮
+              if (shouldCollapse) {
+                contentHtml += `<div class="message-toggle" onclick="this.previousElementSibling.classList.toggle('collapsed'); this.textContent = this.previousElementSibling.classList.contains('collapsed') ? '展开完整内容 ▼' : '收起 ▲'">展开完整内容 ▼</div>`;
+              }
+            }
+
+            return `
+              <div class="message-item ${typeClass}">
+                <div class="message-role">${role}</div>
+                ${thinkingHtml}
+                ${contentHtml}
+                ${questionsHtml}
+                ${toolsHtml}
+                ${toolResultsHtml}
+                ${msg.thinking ? `<div class="message-thinking-toggle" onclick="this.nextElementSibling.classList.toggle('expanded')">💭 思考过程 (点击展开)</div>
+                <div class="message-thinking-full">${escapeHtml(msg.thinking)}</div>` : ''}
+                <div class="message-timestamp">${formatTime(msg.timestamp)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>`;
+
+        container.scrollTop = 0;
+      } catch (error) {
+        container.innerHTML = `<div class="detail-empty"><div class="detail-empty-text">Error loading session: ${error.message}</div></div>`;
+        copyBtn.style.display = 'none';
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // Render tool use as elegant cards (optionally with result)
+    function renderToolCard(tool, result) {
+      if (!tool) return '';
+
+      const toolIdShort = tool.id ? tool.id.substring(0, 8) + '...' : 'unknown';
+      const hasResult = result && (result.content !== undefined || result.tool_use_id);
+
+      let inputHtml = '';
+      if (tool.input) {
+        const inputStr = typeof tool.input === 'string' ? tool.input : JSON.stringify(tool.input, null, 2);
+        const shouldCollapse = inputStr.length > 1000;
+        const jsonClass = `tool-json${shouldCollapse ? ' collapsed' : ''}`;
+        inputHtml = `
+          <div class="tool-section">
+            <div class="tool-section-title">输入参数</div>
+            <div class="${jsonClass}">${escapeHtml(inputStr)}</div>
+            ${shouldCollapse ? `<div class="tool-toggle" onclick="this.previousElementSibling.classList.toggle('collapsed'); this.textContent = this.previousElementSibling.classList.contains('collapsed') ? '展开完整参数 ▼' : '收起 ▲'">展开完整参数 ▼</div>` : ''}
+          </div>
+        `;
+      }
+
+      let resultHtml = '';
+      if (hasResult) {
+        if (result.content !== undefined && result.content !== null) {
+          const contentStr = typeof result.content === 'string' ? result.content : JSON.stringify(result.content, null, 2);
+          const shouldCollapse = contentStr.length > 1000;
+          const jsonClass = `tool-json${shouldCollapse ? ' collapsed' : ''}`;
+          resultHtml = `
+            <div class="tool-section" style="border-top: 1px solid var(--border-color);">
+              <div class="tool-section-title">工具结果</div>
+              ${tool.id ? `<div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); margin-bottom: 8px;">tool_use_id: ${tool.id}</div>` : ''}
+              <div class="${jsonClass}">${escapeHtml(contentStr)}</div>
+              ${shouldCollapse ? `<div class="tool-toggle" onclick="this.previousElementSibling.classList.toggle('collapsed'); this.textContent = this.previousElementSibling.classList.contains('collapsed') ? '展开完整结果 ▼' : '收起 ▲'">展开完整结果 ▼</div>` : ''}
+            </div>
+          `;
+        } else {
+          // 结果内容为空，只显示 tool_use_id
+          resultHtml = `
+            <div class="tool-section" style="border-top: 1px solid var(--border-color);">
+              <div class="tool-section-title">工具结果（空）</div>
+              ${tool.id ? `<div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); margin-bottom: 8px;">tool_use_id: ${tool.id}</div>` : ''}
+              <div class="tool-json">无内容</div>
+            </div>
+          `;
+        }
+      }
+
+      return `
+        <div class="tool-card">
+          <div class="tool-header">
+            <div class="tool-icon">${hasResult ? '✅' : '🔧'}</div>
+            <div class="tool-name">${escapeHtml(tool.name || '未命名工具')}</div>
+            ${tool.id ? `<div class="tool-id" title="${tool.id}">${toolIdShort}</div>` : ''}
+            ${hasResult ? `<span style="font-size: 10px; color: #00ff9d; margin-left: 8px;">已响应</span>` : `<span style="font-size: 10px; color: #ffaa00; margin-left: 8px;">等待响应</span>`}
+          </div>
+          ${inputHtml}
+          ${resultHtml}
+        </div>
+      `;
+    }
+
+    // Render tool result as elegant cards
+    function renderToolResultCard(result) {
+      if (!result) return '';
+
+      let contentHtml = '';
+      if (result.content) {
+        const contentStr = typeof result.content === 'string' ? result.content : JSON.stringify(result.content, null, 2);
+        const shouldCollapse = contentStr.length > 1000;
+        const jsonClass = `tool-json${shouldCollapse ? ' collapsed' : ''}`;
+        contentHtml = `
+          <div class="tool-section">
+            <div class="tool-section-title">工具结果</div>
+            ${result.tool_use_id ? `<div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); margin-bottom: 8px;">tool_use_id: ${result.tool_use_id}</div>` : ''}
+            <div class="${jsonClass}">${escapeHtml(contentStr)}</div>
+            ${shouldCollapse ? `<div class="tool-toggle" onclick="this.previousElementSibling.classList.toggle('collapsed'); this.textContent = this.previousElementSibling.classList.contains('collapsed') ? '展开完整结果 ▼' : '收起 ▲'">展开完整结果 ▼</div>` : ''}
+          </div>
+        `;
+      } else {
+        // 如果没有内容，至少显示 tool_use_id
+        contentHtml = `
+          <div class="tool-section">
+            <div class="tool-section-title">工具结果（空）</div>
+            ${result.tool_use_id ? `<div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);">tool_use_id: ${result.tool_use_id}</div>` : ''}
+          </div>
+        `;
+      }
+
+      const toolIdShort = result.tool_use_id ? result.tool_use_id.substring(0, 8) + '...' : 'unknown';
+
+      return `
+        <div class="tool-card">
+          <div class="tool-header">
+            <div class="tool-icon">📋</div>
+            <div class="tool-name">工具结果（未找到对应调用）</div>
+            ${result.tool_use_id ? `<div class="tool-id" title="${result.tool_use_id}">${toolIdShort}</div>` : ''}
+            <span style="font-size: 10px; color: #ffaa00; margin-left: 8px;">未配对</span>
+          </div>
+          ${contentHtml}
+        </div>
+      `;
+    }
+
+    // Render questions as elegant cards
+    function renderQuestions(questions) {
+      if (!questions || questions.length === 0) return '';
+
+      return questions.map((q, qIndex) => {
+        const isMultiSelect = q.multiSelect === true;
+        const badgeClass = isMultiSelect ? 'multi' : 'single';
+        const badgeText = isMultiSelect ? '多选' : '单选';
+        const indicatorClass = isMultiSelect ? 'checkbox' : '';
+
+        let optionsHtml = '';
+        if (q.options && q.options.length > 0) {
+          optionsHtml = `<div class="question-options">
+            ${q.options.map((opt, optIndex) => {
+              const label = opt.label || `选项 ${optIndex + 1}`;
+              const description = opt.description || '';
+              const recommended = opt.label && opt.label.includes('(Recommended)');
+              const cleanLabel = recommended ? opt.label.replace(' (Recommended)', '') : label;
+              const markdown = opt.markdown || '';
+
+              return `
+                <div class="question-option">
+                  <div class="question-option-indicator ${indicatorClass}"></div>
+                  <div class="question-option-content">
+                    <div class="question-option-label">
+                      ${escapeHtml(cleanLabel)}
+                      ${recommended ? '<span class="question-option-recommended">推荐</span>' : ''}
+                    </div>
+                    ${description ? `<div class="question-option-description">${escapeHtml(description)}</div>` : ''}
+                    ${markdown ? `<div class="question-option-markdown">${escapeHtml(markdown)}</div>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>`;
+        } else {
+          optionsHtml = '<div class="no-options">无可用选项</div>';
+        }
+
+        // 解析问题的 header 和内容
+        const questionText = q.question || '';
+        const headerMatch = questionText.match(/^([^:：]+)[：:](.*)$/);
+        let header = '';
+        let questionContent = questionText;
+        if (headerMatch) {
+          header = headerMatch[1].trim();
+          questionContent = headerMatch[2].trim();
+        }
+
+        return `
+          <div class="question-card">
+            <div class="question-card-header">
+              <div class="question-card-icon">❓</div>
+              <div class="question-card-title">${header ? escapeHtml(header) : `问题 ${qIndex + 1}`}</div>
+              <span class="question-card-badge ${badgeClass}">${badgeText}</span>
+            </div>
+            <div class="question-card-content">
+              <div class="question-item">
+                <div class="question-item-header">
+                  <span class="question-item-number">${qIndex + 1}</span>
+                  <span class="question-item-text">${escapeHtml(questionContent)}</span>
+                </div>
+                ${optionsHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Select project
+    async function selectProject(projectId) {
+      selectedProject = projectId;
+      selectedSession = null;
+      renderProjects();
+      renderSessions();
+      document.getElementById('sessionDetail').innerHTML = '<div class="detail-empty"><div class="detail-empty-icon">💬</div><div class="detail-empty-text">Select a session to view details</div></div>';
+
+      // Load sessions for this project
+      const container = document.getElementById('sessionsList');
+      container.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+      try {
+        sessions = await fetchJSON(`${API_BASE}/api/sessions?project=${encodeURIComponent(projectId)}`);
+        renderSessions();
+      } catch (error) {
+        container.innerHTML = `<div class="detail-empty"><div class="detail-empty-text">Error: ${error.message}</div></div>`;
+      }
+    }
+
+    // Select session
+    function selectSession(sessionId) {
+      selectedSession = sessionId;
+      // 从 sessions 列表中获取运行状态
+      const session = sessions.find(s => s.sessionId === sessionId);
+      selectedSessionRunning = session ? session.isRunning : false;
+      renderSessions();
+      renderSessionDetail();
+      updateActionButtons();
+    }
+
+    // 更新操作按钮的显示状态
+    function updateActionButtons() {
+      const activateBtn = document.getElementById('activateBtn');
+      const resumeBtn = document.getElementById('resumeBtn');
+      const forkBtn = document.getElementById('forkBtn');
+
+      if (!selectedSession) {
+        activateBtn.style.display = 'none';
+        resumeBtn.style.display = 'none';
+        forkBtn.style.display = 'none';
+        return;
+      }
+
+      if (selectedSessionRunning) {
+        // 正在运行的会话：显示 Active 按钮
+        activateBtn.style.display = 'flex';
+        resumeBtn.style.display = 'none';
+        forkBtn.style.display = 'none';
+      } else {
+        // 已结束的会话：显示 Resume 和 Fork 按钮
+        activateBtn.style.display = 'none';
+        resumeBtn.style.display = 'flex';
+        forkBtn.style.display = 'flex';
+      }
+    }
+
+    // Resume 会话
+    async function resumeSession() {
+      if (!selectedProject || !selectedSession) return;
+      const btn = document.getElementById('resumeBtn');
+      btn.classList.add('loading');
+      btn.disabled = true;
+
+      try {
+        const response = await fetch(`${API_BASE}/api/resume`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId: selectedProject, sessionId: selectedSession })
+        });
+        const result = await response.json();
+        if (result.success) {
+          btn.querySelector('span').textContent = 'Started!';
+          setTimeout(() => {
+            btn.querySelector('span').textContent = 'Resume';
+            btn.classList.remove('loading');
+            btn.disabled = false;
+          }, 2000);
+        } else {
+          throw new Error(result.error || 'Failed to resume');
+        }
+      } catch (error) {
+        alert('Failed to resume session: ' + error.message);
+        btn.classList.remove('loading');
+        btn.disabled = false;
+      }
+    }
+
+    // Fork 会话
+    async function forkSession() {
+      if (!selectedProject || !selectedSession) return;
+      const btn = document.getElementById('forkBtn');
+      btn.classList.add('loading');
+      btn.disabled = true;
+
+      try {
+        const response = await fetch(`${API_BASE}/api/fork`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId: selectedProject, sessionId: selectedSession })
+        });
+        const result = await response.json();
+        if (result.success) {
+          btn.querySelector('span').textContent = 'Started!';
+          setTimeout(() => {
+            btn.querySelector('span').textContent = 'Fork';
+            btn.classList.remove('loading');
+            btn.disabled = false;
+          }, 2000);
+        } else {
+          throw new Error(result.error || 'Failed to fork');
+        }
+      } catch (error) {
+        alert('Failed to fork session: ' + error.message);
+        btn.classList.remove('loading');
+        btn.disabled = false;
+      }
+    }
+
+    // 激活 iTerm 会话
+    async function activateSession() {
+      if (!selectedSession) return;
+      const btn = document.getElementById('activateBtn');
+      btn.classList.add('loading');
+      btn.disabled = true;
+
+      try {
+        const response = await fetch(`${API_BASE}/api/activate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: selectedSession })
+        });
+        const result = await response.json();
+        if (result.success) {
+          btn.querySelector('span').textContent = 'Activated!';
+          setTimeout(() => {
+            btn.querySelector('span').textContent = 'Active';
+            btn.classList.remove('loading');
+            btn.disabled = false;
+          }, 2000);
+        } else {
+          throw new Error(result.error || 'Failed to activate');
+        }
+      } catch (error) {
+        alert('Failed to activate iTerm: ' + error.message);
+        btn.classList.remove('loading');
+        btn.disabled = false;
+      }
+    }
+
+    // Parse URL parameters to automatically select session
+    async function parseUrlParams() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const sessionId = urlParams.get('session');
+      const projectId = urlParams.get('project');
+
+      if (sessionId) {
+        // If projectId is provided, try to select it first
+        if (projectId) {
+          const project = projects.find(p => p.id === projectId);
+          if (project) {
+            await selectProject(projectId);
+          }
+        }
+
+        // Search for session across all projects
+        let foundSession = null;
+        let foundProject = null;
+
+        // First check current project sessions
+        if (selectedProject && sessions.length > 0) {
+          foundSession = sessions.find(s => s.sessionId === sessionId);
+          if (foundSession) {
+            foundProject = projects.find(p => p.id === selectedProject);
+          }
+        }
+
+        // If not found, search in other projects
+        if (!foundSession) {
+          for (const project of projects) {
+            if (project.id === selectedProject) continue;
+            try {
+              const projectSessions = await fetchJSON(`${API_BASE}/api/sessions?project=${encodeURIComponent(project.id)}`);
+              const session = projectSessions.find(s => s.sessionId === sessionId);
+              if (session) {
+                foundSession = session;
+                foundProject = project;
+                // Load this project's sessions
+                await selectProject(project.id);
+                break;
+              }
+            } catch (e) {
+              // Ignore errors
+            }
+          }
+        }
+
+        if (foundSession && foundProject) {
+          selectSession(sessionId);
+          // Update global search input to show the session ID
+          document.getElementById('globalSearch').value = sessionId;
+          document.getElementById('searchResultsInfo').style.display = 'flex';
+          document.getElementById('searchMatchCount').textContent = '1';
+          document.getElementById('searchClearBtn').classList.add('visible');
+        }
+      }
+    }
+
+    // Load initial data
+    async function loadData() {
+      try {
+        projects = await fetchJSON(`${API_BASE}/api/projects`);
+        const running = await fetchJSON(`${API_BASE}/api/running`);
+
+        document.getElementById('totalProjects').textContent = projects.length;
+        document.getElementById('totalSessions').textContent = projects.reduce((sum, p) => sum + p.sessionCount, 0);
+        document.getElementById('runningSessions').textContent = running.running.length;
+
+        renderProjects();
+
+        // Parse URL parameters after projects are loaded
+        await parseUrlParams();
+      } catch (error) {
+        document.getElementById('projectsList').innerHTML = `<div class="detail-empty"><div class="detail-empty-text">Error connecting to server. Make sure the server is running on port 30030.</div></div>`;
+        document.getElementById('connectionStatus').className = 'connection-status error';
+        document.getElementById('connectionStatus').textContent = 'Disconnected';
+      }
+    }
+
+    // Auto-refresh
+    let refreshInterval;
+    function startAutoRefresh() {
+      refreshInterval = setInterval(loadData, 30000);
+    }
+
+    // Global search - find session by ID across all projects
+    async function globalSearch(query) {
+      if (!query) {
+        document.getElementById('searchResultsInfo').style.display = 'none';
+        document.getElementById('searchClearBtn').classList.remove('visible');
+        return;
+      }
+
+      document.getElementById('searchClearBtn').classList.add('visible');
+
+      const lowerQuery = query.toLowerCase();
+      let matchCount = 0;
+      let foundProject = null;
+      let foundSession = null;
+
+      // First, search in projects
+      for (const project of projects) {
+        if (project.name.toLowerCase().includes(lowerQuery) ||
+            project.id.toLowerCase().includes(lowerQuery)) {
+          matchCount++;
+          if (!foundProject) foundProject = project;
+        }
+      }
+
+      // Then, search in sessions if query looks like a session ID
+      if (query.length >= 4) {
+        // Load all sessions for current project first
+        if (selectedProject && sessions.length > 0) {
+          for (const session of sessions) {
+            if (session.sessionId.toLowerCase().includes(lowerQuery)) {
+              matchCount++;
+              if (!foundSession) {
+                foundSession = session;
+                if (!foundProject) foundProject = projects.find(p => p.id === selectedProject);
+              }
+            }
+          }
+        }
+
+        // Also search in other projects if not found
+        if (!foundSession) {
+          for (const project of projects) {
+            if (project.id === selectedProject) continue;
+            try {
+              const projectSessions = await fetchJSON(`${API_BASE}/api/sessions?project=${encodeURIComponent(project.id)}`);
+              for (const session of projectSessions) {
+                if (session.sessionId.toLowerCase().includes(lowerQuery)) {
+                  matchCount++;
+                  if (!foundSession) {
+                    foundSession = session;
+                    foundProject = project;
+                  }
+                }
+              }
+            } catch (e) {
+              // Ignore errors
+            }
+          }
+        }
+      }
+
+      // Update UI
+      const infoEl = document.getElementById('searchResultsInfo');
+      const countEl = document.getElementById('searchMatchCount');
+
+      if (matchCount > 0) {
+        infoEl.style.display = 'flex';
+        countEl.textContent = matchCount;
+
+        // Auto-navigate to first match
+        if (foundProject && foundProject.id !== selectedProject) {
+          await selectProject(foundProject.id);
+          if (foundSession) {
+            selectSession(foundSession.sessionId);
+          }
+        } else if (foundSession) {
+          selectSession(foundSession.sessionId);
+        }
+      } else {
+        infoEl.style.display = 'flex';
+        countEl.textContent = '0';
+      }
+    }
+
+    // Setup search event listeners
+    function setupSearchListeners() {
+      const globalSearchInput = document.getElementById('globalSearch');
+      const projectSearchInput = document.getElementById('projectSearch');
+      const sessionSearchInput = document.getElementById('sessionSearch');
+      const clearBtn = document.getElementById('searchClearBtn');
+
+      // Global search with debounce
+      let globalSearchTimeout;
+      globalSearchInput.addEventListener('input', (e) => {
+        clearTimeout(globalSearchTimeout);
+        globalSearchTimeout = setTimeout(() => {
+          globalSearchQuery = e.target.value.trim();
+          globalSearch(globalSearchQuery);
+        }, 300);
+      });
+
+      // Project filter
+      projectSearchInput.addEventListener('input', (e) => {
+        projectSearchQuery = e.target.value.trim();
+        renderProjects();
+      });
+
+      // Session filter
+      sessionSearchInput.addEventListener('input', (e) => {
+        sessionSearchQuery = e.target.value.trim();
+        renderSessions();
+      });
+
+      // Clear all searches
+      clearBtn.addEventListener('click', () => {
+        globalSearchQuery = '';
+        projectSearchQuery = '';
+        sessionSearchQuery = '';
+        globalSearchInput.value = '';
+        projectSearchInput.value = '';
+        sessionSearchInput.value = '';
+        document.getElementById('searchResultsInfo').style.display = 'none';
+        clearBtn.classList.remove('visible');
+        renderProjects();
+        renderSessions();
+      });
+
+      // Keyboard shortcut: Cmd/Ctrl + K to focus global search
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+          e.preventDefault();
+          globalSearchInput.focus();
+          globalSearchInput.select();
+        }
+        // Escape to clear search
+        if (e.key === 'Escape') {
+          if (document.activeElement === globalSearchInput ||
+              document.activeElement === projectSearchInput ||
+              document.activeElement === sessionSearchInput) {
+            clearBtn.click();
+            document.activeElement.blur();
+          }
+        }
+      });
+    }
+
+    // Setup action button event listeners
+    function setupActionListeners() {
+      document.getElementById('activateBtn').addEventListener('click', activateSession);
+      document.getElementById('resumeBtn').addEventListener('click', resumeSession);
+      document.getElementById('forkBtn').addEventListener('click', forkSession);
+      document.getElementById('copyPathBtn').addEventListener('click', function() {
+        const btn = this;
+        // filePath 需要在 renderSessionDetail 中设置
+        if (btn.dataset.filePath) {
+          navigator.clipboard.writeText(btn.dataset.filePath).then(() => {
+            btn.classList.add('copied');
+            btn.querySelector('span').textContent = 'Copied!';
+            setTimeout(() => {
+              btn.classList.remove('copied');
+              btn.querySelector('span').textContent = 'Copy Path';
+            }, 2000);
+          });
+        }
+      });
+    }
+
+    // Init
+    loadData();
+    startAutoRefresh();
+    setupSearchListeners();
+    setupActionListeners();
+  </script>
+</body>
+</html>
