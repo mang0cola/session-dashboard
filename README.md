@@ -1,6 +1,6 @@
 # Claude Code Session Dashboard
 
-一个美观强大的Claude Code会话管理仪表板，帮助您跟踪、恢复和管理Claude Code的对话会话。
+Claude Code会话管理仪表板，帮助您跟踪、恢复和管理Claude Code的对话会话。
 
 ## ✨ 功能特性
 
@@ -43,7 +43,7 @@ iTerm2 -> Settings -> General -> Magic -> Enable Python API
 1. 创建飞书 webhook 机器人
 
 2. 配置环境变量
-
+打开 ~/.bashrc 或 ~/.zshrc 文件，添加以下内容：
 ```bash
 export LARK_WEBHOOK_URL='https://open.feishu.cn/open-apis/bot/v2/hook/your-webhook-token'
 ```
