@@ -73,7 +73,7 @@ function sendError(res, code, message) {
 
 // ========== 路径编码/解码工具 ==========
 function encodeProjectPath(fullPath) {
-  return fullPath.replace(/\//g, '-').replace(/^-/, '');
+  return fullPath.replace(/\//g, '-');
 }
 
 function decodeProjectPath(dirName) {
@@ -177,9 +177,9 @@ function listProjects() {
 // ========== 运行会话检测 (优化版) ==========
 function getRunningSessions() {
   const sessionsDir = path.join(CLAUDE_DIR, 'sessions');
-  if (!fs.existsSync(sessionsDir)) return new Set();
+  if (!fs.existsSync(sessionsDir)) return [];
 
-  const runningSessions = new Set();
+  const runningSessions = [];
   const files = fs.readdirSync(sessionsDir).filter(f => f.endsWith('.json'));
 
   for (const file of files) {
@@ -188,7 +188,7 @@ function getRunningSessions() {
       const content = fs.readFileSync(filePath, 'utf-8');
       const sessionInfo = JSON.parse(content);
 
-      const { pid, sessionId } = sessionInfo;
+      const { pid, sessionId, cwd, startedAt } = sessionInfo;
       if (!pid || !sessionId) continue;
 
       // 检查进程是否仍在运行
@@ -215,7 +215,59 @@ function getRunningSessions() {
       }
 
       if (isRunning) {
-        runningSessions.add(sessionId);
+        // 计算项目信息
+        let projectId = 'unknown';
+        let projectName = 'Unknown';
+        let projectPath = cwd;
+
+        if (cwd && fs.existsSync(cwd)) {
+          try {
+            // 将项目路径编码为项目ID
+            projectId = encodeProjectPath(cwd);
+            projectName = path.basename(cwd);
+            projectPath = cwd;
+          } catch (e) {
+            console.warn(`Error processing project path ${cwd}:`, e.message);
+          }
+        }
+
+        // 获取会话摘要信息
+        let summary = null;
+        if (projectId !== 'unknown') {
+          try {
+            summary = getSessionSummary(projectId, sessionId);
+          } catch (e) {
+            // 忽略摘要获取错误
+            console.warn(`Failed to get summary for session ${sessionId}:`, e.message);
+          }
+        }
+
+        const sessionData = {
+          sessionId,
+          pid,
+          cwd: projectPath,
+          startedAt: startedAt || null,
+          projectId,
+          projectName,
+          // 为前端提供兼容字段
+          startTime: startedAt || null,
+          firstMessage: 'Running session',
+          toolCount: 0,
+          // 保留原始会话文件信息
+          sessionFile: file
+        };
+
+        // 合并摘要信息
+        if (summary) {
+          sessionData.firstMessage = summary.firstMessage;
+          sessionData.toolCount = summary.toolCount;
+          sessionData.assistantCount = summary.assistantCount;
+          sessionData.startTime = summary.startTime;
+          sessionData.endTime = summary.endTime;
+          sessionData.hasStopEvent = summary.hasStopEvent;
+        }
+
+        runningSessions.push(sessionData);
       }
     } catch (e) {
       // 跳过解析错误的文件
@@ -223,7 +275,12 @@ function getRunningSessions() {
     }
   }
 
-  return runningSessions;
+  // 按开始时间排序（最新的在前）
+  return runningSessions.sort((a, b) => {
+    const timeA = a.startedAt ? new Date(a.startedAt).getTime() : 0;
+    const timeB = b.startedAt ? new Date(b.startedAt).getTime() : 0;
+    return timeB - timeA;
+  });
 }
 
 // 使用系统命令检查进程是否存在（备选方法）
@@ -539,29 +596,30 @@ const server = http.createServer((req, res) => {
   // 获取运行中的会话
   if (url.pathname === '/api/running') {
     const running = getRunningSessions();
-    sendJSON(res, { running: Array.from(running) });
+    sendJSON(res, { running });
     return;
   }
   
   // 获取项目下的所有会话
   if (url.pathname === '/api/sessions' && url.searchParams.has('project')) {
     const projectId = url.searchParams.get('project');
-    const runningSessions = getRunningSessions();
+    const runningSessionsData = getRunningSessions();
+    const runningSessionIds = new Set(runningSessionsData.map(s => s.sessionId));
     const projects = listProjects(); // 不使用缓存，确保获取最新 sessions 列表
     const project = projects.find(p => p.id === projectId);
-    
+
     if (!project) {
       sendError(res, 404, 'Project not found');
       return;
     }
-    
+
     // 获取 sessions 列表（延迟加载）
     const projectPath = path.join(CLAUDE_DIR, 'projects', projectId);
     const files = fs.readdirSync(projectPath).filter(f => f.endsWith('.jsonl'));
     const sessions = files.map(sessionFile => {
       const sessionId = sessionFile.replace('.jsonl', '');
       const summary = getSessionSummary(projectId, sessionId);
-      const isInSessionEnv = runningSessions.has(sessionId);
+      const isInSessionEnv = runningSessionIds.has(sessionId);
 
       // 调试信息
       // console.log('session summary: ', summary);

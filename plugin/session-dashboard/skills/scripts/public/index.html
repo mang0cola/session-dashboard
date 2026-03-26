@@ -1237,6 +1237,26 @@
       padding: 0 2px;
       border-radius: 2px;
     }
+
+    /* Running session indicator */
+    .project-running-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 8px;
+      font-size: 10px;
+      color: var(--accent-primary);
+      background: var(--accent-muted);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 500;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    .project-running-indicator::before {
+      content: '▶︎';
+      font-size: 8px;
+    }
   </style>
 </head>
 <body>
@@ -1259,6 +1279,13 @@
           <div class="header-stat-value" id="runningSessions">-</div>
           <div class="header-stat-label">Running</div>
         </div>
+        <button class="action-btn running" id="viewRunningBtn" style="display: none;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span>View Running</span>
+        </button>
       </div>
     </header>
 
@@ -1358,12 +1385,31 @@
   </div>
 
   <script>
-    const API_BASE = '';
+    // 动态设置 API 基础路径
+    const API_BASE = (() => {
+      // 如果已经有值，直接使用
+      const base = '';
+      if (base) return base;
+
+      const origin = window.location.origin;
+
+      // 处理文件协议
+      if (origin === 'null' || origin.startsWith('file://')) {
+        // 如果是文件协议，假设API在localhost:30080
+        return 'http://localhost:30080';
+      }
+
+      // 否则使用当前页面的协议和主机
+      return origin;
+    })();
+
+    console.log('API base URL:', API_BASE);
     let projects = [];
     let sessions = [];
     let selectedProject = null;
     let selectedSession = null;
     let selectedSessionRunning = false; // 保存当前会话是否正在运行
+    let runningSessions = []; // 存储所有正在运行的会话
 
     // Search state
     let globalSearchQuery = '';
@@ -1418,6 +1464,16 @@
       return escaped.replace(regex, '<span class="search-highlight">$1</span>');
     }
 
+    // Check if project has running sessions
+    function projectHasRunningSessions(projectId) {
+      return runningSessions.some(session => {
+        // 尝试多种可能的字段名
+        return session.projectId === projectId ||
+               session.project === projectId ||
+               (session.project && session.project.id === projectId);
+      });
+    }
+
     // Filter projects by search query
     function filterProjects(query) {
       if (!query) return projects;
@@ -1454,16 +1510,51 @@
         return;
       }
 
-      container.innerHTML = filtered.map(project => `
+      // Sort projects: projects with running sessions first, then by running count, then by update time
+      const sortedProjects = [...filtered].sort((a, b) => {
+        const aHasRunning = projectHasRunningSessions(a.id);
+        const bHasRunning = projectHasRunningSessions(b.id);
+
+        // 优先显示有运行会话的项目
+        if (aHasRunning && !bHasRunning) return -1;
+        if (!aHasRunning && bHasRunning) return 1;
+
+        // 如果都有运行会话，按运行会话数量排序
+        if (aHasRunning && bHasRunning) {
+          const aRunningCount = runningSessions.filter(s => {
+            return s.projectId === a.id || s.project === a.id || (s.project && s.project.id === a.id);
+          }).length;
+          const bRunningCount = runningSessions.filter(s => {
+            return s.projectId === b.id || s.project === b.id || (s.project && s.project.id === b.id);
+          }).length;
+          if (bRunningCount !== aRunningCount) return bRunningCount - aRunningCount;
+        }
+
+        // 最后按更新时间排序（最新的在前）
+        return new Date(b.updateTime) - new Date(a.updateTime);
+      });
+
+      container.innerHTML = sortedProjects.map(project => {
+        const hasRunning = projectHasRunningSessions(project.id);
+        const runningCount = runningSessions.filter(s => {
+          return s.projectId === project.id ||
+                 s.project === project.id ||
+                 (s.project && s.project.id === project.id);
+        }).length;
+
+        return `
         <div class="project-item ${selectedProject === project.id ? 'active' : ''}" data-id="${project.id}">
-          <div class="project-name">${highlightMatch(project.name, projectSearchQuery)}</div>
+          <div class="project-name">
+            ${highlightMatch(project.name, projectSearchQuery)}
+            ${hasRunning ? '<span class="project-running-indicator">' + runningCount + ' running</span>' : ''}
+          </div>
           <div class="project-meta">
             <span>${project.sessionCount} sessions</span>
             <span class="project-time">${formatTime(project.updateTime)}</span>
           </div>
           <div class="project-path">${highlightMatch(project.fullPath, projectSearchQuery)}</div>
         </div>
-      `).join('');
+      `}).join('');
 
       container.querySelectorAll('.project-item').forEach(item => {
         item.addEventListener('click', () => selectProject(item.dataset.id));
@@ -1909,6 +2000,7 @@
         renderSessions();
       } catch (error) {
         container.innerHTML = `<div class="detail-empty"><div class="detail-empty-text">Error: ${error.message}</div></div>`;
+        throw error; // 重新抛出错误供上层调用者处理
       }
     }
 
@@ -2011,6 +2103,164 @@
       }
     }
 
+    // View all running sessions
+    async function viewRunningSessions() {
+      if (runningSessions.length === 0) return;
+
+      // 清空当前选择
+      selectedProject = null;
+      selectedSession = null;
+
+      // 清空搜索
+      globalSearchQuery = '';
+      projectSearchQuery = '';
+      sessionSearchQuery = '';
+      document.getElementById('globalSearch').value = '';
+      document.getElementById('projectSearch').value = '';
+      document.getElementById('sessionSearch').value = '';
+      document.getElementById('searchResultsInfo').style.display = 'none';
+      document.getElementById('searchClearBtn').classList.remove('visible');
+
+      // 显示运行中会话列表
+      const container = document.getElementById('sessionsList');
+      container.innerHTML = `
+        <div style="padding: 16px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between;">
+          <div class="panel-title" style="padding: 0;">Running Sessions (${runningSessions.length})</div>
+          <button class="action-btn" id="backToProjectsBtn" style="font-size: 11px; padding: 4px 8px;">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M19 12H5M12 19l-7-7 7-7"/>
+            </svg>
+            <span>Back to Projects</span>
+          </button>
+        </div>
+        <div style="padding: 12px;">
+          ${runningSessions.filter(session => {
+            // 过滤掉没有有效项目ID的会话
+            const projectId = session.projectId || session.project || (session.project && session.project.id);
+            const sessionId = session.sessionId || session.id;
+            return projectId && sessionId && projectId !== 'unknown' && sessionId !== 'unknown';
+          }).map(session => {
+            // 安全地获取projectId
+            const projectId = session.projectId || session.project || (session.project && session.project.id);
+            const project = projects.find(p => p.id === projectId);
+
+            // 安全地获取其他字段
+            const sessionId = session.sessionId || session.id;
+            const firstMessage = session.firstMessage || session.message || 'Running Session';
+            const toolCount = session.toolCount || session.tools || 0;
+            const startTime = session.startTime || session.createdAt || session.timestamp;
+
+            return `
+            <div class="session-item" data-project="${projectId}" data-id="${sessionId}" style="cursor: pointer;">
+              <div class="session-header">
+                <div class="session-message">${firstMessage}</div>
+                <div class="session-status running">
+                  Running
+                </div>
+              </div>
+              <div class="session-id">${sessionId}</div>
+              <div class="session-stats">
+                <div class="session-stat">Project: <span>${project ? project.name : projectId}</span></div>
+                <div class="session-stat">Tools: <span>${formatToolCount(toolCount)}</span></div>
+              </div>
+              <div class="session-time">${formatTime(startTime)} · ${formatDuration(startTime, null)}</div>
+            </div>
+            `;
+          }).join('')}
+          ${runningSessions.filter(session => {
+            // 统计无效会话
+            const projectId = session.projectId || session.project || (session.project && session.project.id);
+            const sessionId = session.sessionId || session.id;
+            return !projectId || !sessionId || projectId === 'unknown' || sessionId === 'unknown';
+          }).length > 0 ? `
+          <div style="padding: 12px; background: var(--bg-tertiary); border-radius: 8px; margin-top: 12px; border: 1px solid var(--border-color);">
+            <div style="font-size: 12px; color: var(--text-muted); text-align: center;">
+              ${runningSessions.filter(session => {
+                const projectId = session.projectId || session.project || (session.project && session.project.id);
+                const sessionId = session.sessionId || session.id;
+                return !projectId || !sessionId || projectId === 'unknown' || sessionId === 'unknown';
+              }).length} 个运行中会话缺少项目信息，无法直接访问
+            </div>
+          </div>
+          ` : ''}
+        </div>
+      `;
+
+      // 添加点击事件
+      container.querySelectorAll('.session-item').forEach(item => {
+        item.addEventListener('click', async () => {
+          const projectId = item.dataset.project;
+          const sessionId = item.dataset.id;
+
+          // 检查项目ID是否有效
+          if (!projectId || projectId === 'unknown') {
+            alert('无法加载此会话：项目信息不完整。请从项目列表中选择此项目。');
+            return;
+          }
+
+          // 检查会话ID是否有效
+          if (!sessionId || sessionId === 'unknown') {
+            alert('无法加载此会话：会话信息不完整。');
+            return;
+          }
+
+          // 检查项目是否存在
+          const projectExists = projects.some(p => p.id === projectId);
+          if (!projectExists) {
+            // 尝试查找项目（可能项目名称不同）
+            const matchingProject = projects.find(p =>
+              p.name.toLowerCase().includes(projectId.toLowerCase()) ||
+              p.id.toLowerCase().includes(projectId.toLowerCase())
+            );
+
+            if (matchingProject) {
+              // 如果找到相似项目，询问用户是否切换
+              if (confirm(`项目 "${projectId}" 未找到，但找到了相似项目 "${matchingProject.name}"。是否切换到该项目？`)) {
+                await selectProject(matchingProject.id);
+                selectSession(sessionId);
+              }
+              return;
+            }
+
+            alert(`项目 "${projectId}" 不存在或无法访问。请确保项目已正确加载。`);
+            return;
+          }
+
+          // 如果项目不同，先加载项目
+          if (selectedProject !== projectId) {
+            try {
+              await selectProject(projectId);
+            } catch (error) {
+              console.error('加载项目失败:', error);
+              alert(`加载项目失败: ${error.message}`);
+              return;
+            }
+          }
+
+          // 选择会话
+          selectSession(sessionId);
+        });
+      });
+
+      // 添加返回按钮事件
+      document.getElementById('backToProjectsBtn').addEventListener('click', () => {
+        selectedProject = null;
+        selectedSession = null;
+        renderProjects();
+        renderSessions();
+        document.getElementById('sessionDetail').innerHTML = '<div class="detail-empty"><div class="detail-empty-icon">💬</div><div class="detail-empty-text">Select a session to view details</div></div>';
+      });
+
+      // 清空详情面板
+      document.getElementById('sessionDetail').innerHTML = '<div class="detail-empty"><div class="detail-empty-icon">📊</div><div class="detail-empty-text">Select a running session to view details</div></div>';
+
+      // 隐藏操作按钮
+      document.getElementById('activateBtn').style.display = 'none';
+      document.getElementById('resumeBtn').style.display = 'none';
+      document.getElementById('forkBtn').style.display = 'none';
+      document.getElementById('copyPathBtn').style.display = 'none';
+    }
+
     // 激活 iTerm 会话
     async function activateSession() {
       if (!selectedSession) return;
@@ -2105,10 +2355,27 @@
       try {
         projects = await fetchJSON(`${API_BASE}/api/projects`);
         const running = await fetchJSON(`${API_BASE}/api/running`);
+        runningSessions = running.running || [];
+
+        // 调试日志：检查运行会话数据结构
+        console.log('Running sessions data:', runningSessions);
+        if (runningSessions.length > 0) {
+          console.log('First running session:', runningSessions[0]);
+          console.log('Available keys in first session:', Object.keys(runningSessions[0]));
+        }
 
         document.getElementById('totalProjects').textContent = projects.length;
         document.getElementById('totalSessions').textContent = projects.reduce((sum, p) => sum + p.sessionCount, 0);
-        document.getElementById('runningSessions').textContent = running.running.length;
+        document.getElementById('runningSessions').textContent = runningSessions.length;
+
+        // 更新 View Running 按钮显示
+        const viewRunningBtn = document.getElementById('viewRunningBtn');
+        if (runningSessions.length > 0) {
+          viewRunningBtn.style.display = 'flex';
+          viewRunningBtn.querySelector('span').textContent = `View Running (${runningSessions.length})`;
+        } else {
+          viewRunningBtn.style.display = 'none';
+        }
 
         renderProjects();
 
@@ -2278,6 +2545,7 @@
       document.getElementById('activateBtn').addEventListener('click', activateSession);
       document.getElementById('resumeBtn').addEventListener('click', resumeSession);
       document.getElementById('forkBtn').addEventListener('click', forkSession);
+      document.getElementById('viewRunningBtn').addEventListener('click', viewRunningSessions);
       document.getElementById('copyPathBtn').addEventListener('click', function() {
         const btn = this;
         // filePath 需要在 renderSessionDetail 中设置
