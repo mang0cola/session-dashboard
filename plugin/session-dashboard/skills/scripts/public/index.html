@@ -165,9 +165,17 @@
       font-size: 14px;
       margin-bottom: 6px;
       color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      min-width: 0; /* 允许 flex 子项收缩 */
+    }
+
+    .project-name-text {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      flex: 1;
+      min-width: 0;
     }
 
     .project-meta {
@@ -1240,7 +1248,7 @@
 
     /* Running session indicator */
     .project-running-indicator {
-      display: inline-flex;
+      display: inline-flex !important;
       align-items: center;
       gap: 4px;
       margin-left: 8px;
@@ -1251,6 +1259,9 @@
       border-radius: 4px;
       font-weight: 500;
       animation: pulse 2s ease-in-out infinite;
+      border: 1px solid var(--accent-primary);
+      position: relative;
+      z-index: 1;
     }
 
     .project-running-indicator::before {
@@ -1466,12 +1477,32 @@
 
     // Check if project has running sessions
     function projectHasRunningSessions(projectId) {
-      return runningSessions.some(session => {
+      if (!runningSessions || runningSessions.length === 0) return false;
+
+      // 查找对应的项目对象以获取更多匹配信息
+      const project = projects.find(p => p.id === projectId);
+      if (!project) return false;
+
+      const match = runningSessions.some(session => {
         // 尝试多种可能的字段名
-        return session.projectId === projectId ||
+        const exactMatch = session.projectId === projectId ||
                session.project === projectId ||
                (session.project && session.project.id === projectId);
+
+        if (exactMatch) {
+          // console.log('Exact project match found:', {
+          //   projectId,
+          //   projectName: project.name,
+          //   sessionProjectId: session.projectId,
+          //   sessionProject: session.project,
+          //   sessionProjectObject: session.project,
+          //   sessionId: session.sessionId || session.id
+          // });
+          return true;
+        }
+        return false;
       });
+      return match;
     }
 
     // Filter projects by search query
@@ -1536,17 +1567,25 @@
 
       container.innerHTML = sortedProjects.map(project => {
         const hasRunning = projectHasRunningSessions(project.id);
-        const runningCount = runningSessions.filter(s => {
-          return s.projectId === project.id ||
-                 s.project === project.id ||
-                 (s.project && s.project.id === project.id);
+
+        // 使用与 projectHasRunningSessions 相同的匹配逻辑计算 runningCount
+        const runningCount = runningSessions.filter(session => {
+          // 精确匹配
+          const exactMatch = session.projectId === project.id ||
+                 session.project === project.id ||
+                 (session.project && session.project.id === project.id);
+          if (exactMatch) return true;
+          return false;
         }).length;
+
+        // 如果 hasRunning 为 true 但 runningCount 为 0，至少显示 1
+        const displayCount = hasRunning ? Math.max(runningCount, 1) : 0;
 
         return `
         <div class="project-item ${selectedProject === project.id ? 'active' : ''}" data-id="${project.id}">
           <div class="project-name">
-            ${highlightMatch(project.name, projectSearchQuery)}
-            ${hasRunning ? '<span class="project-running-indicator">' + runningCount + ' running</span>' : ''}
+            <span class="project-name-text">${highlightMatch(project.name, projectSearchQuery)}</span>
+            ${hasRunning ? '<span class="project-running-indicator">' + displayCount + ' running</span>' : ''}
           </div>
           <div class="project-meta">
             <span>${project.sessionCount} sessions</span>
